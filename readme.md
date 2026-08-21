@@ -24,6 +24,21 @@ Follow these install instructions to setup a new Mac.
 7. Run `install` to start the installation
 10. Restart your computer to finalize the process
 
+## Refresh configuration links
+
+Run `./link` to link the tracked Zsh, aliases, Antidote, Git, global Git ignore,
+and Starship configuration into your home directory. The command only manages
+links. It does not install packages, request administrator access, or change
+macOS settings, and it is safe to run repeatedly.
+
+On the first run, an existing `~/.gitconfig` moves to `~/.gitconfig.local`.
+The tracked Git configuration includes that file so identity, credentials, and
+other machine-only values remain private and continue to work.
+
+On a new machine, Antidote does not clone plugins during shell startup. After
+installing Antidote, run `antidote load ~/.zsh_plugins.txt` once to create the
+static plugin bundle.
+
 ## Your Own Dotfiles
 
 If you want to start your own dotfiles from this setup, it's pretty easy to do so. First of all you'll need to fork this repo. After that you can tweak it the way you want.
