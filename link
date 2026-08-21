@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MANIFEST="$REPO_ROOT/links.conf"
+: "${HOME:?HOME must be set}"
+
+fail() {
+  printf 'link: %s\n' "$1" >&2
+  exit 1
+}
+
+migrate_git_config() {
+  local target="$HOME/.gitconfig"
+  local private_config="$HOME/.gitconfig.local"
+
+  [[ -e "$target" && ! -L "$target" ]] || return 0
+
+  if [[ -e "$private_config" || -L "$private_config" ]]; then
+    if cmp -s "$target" "$private_config"; then
+      rm "$target"
+      return 0
+    fi
+
+    fail "$target and $private_config both exist; merge them before linking"
+  fi
+
+  mv "$target" "$private_config"
+  printf 'Preserved private Git configuration at %s\n' "$private_config"
+}
+
+link_file() {
+  local source="$1"
+  local target="$2"
+  local backup
+
+  [[ -f "$source" ]] || fail "missing source file: $source"
+  mkdir -p "$(dirname "$target")"
+
+  if [[ -L "$target" && "$target" -ef "$source" ]]; then
+    return 0
+  fi
+
+  if [[ -e "$target" && ! -L "$target" ]]; then
+    backup="$target.pre-dotfiles"
+    [[ ! -e "$backup" && ! -L "$backup" ]] ||
+      fail "$target needs backup, but $backup already exists"
+    mv "$target" "$backup"
+    printf 'Preserved existing file at %s\n' "$backup"
+  elif [[ -L "$target" ]]; then
+    rm "$target"
+  fi
+
+  ln -s "$source" "$target"
+  printf 'Linked %s -> %s\n' "$target" "$source"
+}
+
+migrate_git_config
+
+while IFS=$'\t' read -r source target; do
+  [[ -n "$source" && "${source:0:1}" != '#' ]] || continue
+  [[ -n "$target" ]] || fail "invalid manifest entry for $source"
+  link_file "$REPO_ROOT/$source" "$HOME/$target"
+done < "$MANIFEST"

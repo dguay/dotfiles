@@ -1,0 +1,23 @@
+format = """
+$directory\
+$git_branch\
+$git_status\
+$nodejs\
+$character
+"""
+
+[directory]
+truncate_to_repo = true
+
+[git_branch]
+symbol = ""
+
+[git_status]
+format = '([$all_status$ahead_behind]($style) )'
+
+[nodejs]
+format = '[node $version](green) '
+
+[character]
+success_symbol = '[❯](bold green)'
+error_symbol = '[❯](bold red)'
