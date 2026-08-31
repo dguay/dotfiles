@@ -23,6 +23,10 @@ The installer supports both Intel and Apple Silicon Homebrew prefixes. It links
 the dotfiles, installs the Brewfile, and selects Homebrew's zsh. It does not
 change macOS preferences unless explicitly requested:
 
+Before linking, the installer moves existing managed files to timestamped
+backups such as `~/.zshrc.pre-dotfiles-20260831-153000`. Existing symlinks are
+relinked without creating backups.
+
 ```sh
 APPLY_MACOS_DEFAULTS=1 ./install
 ```

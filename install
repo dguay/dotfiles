@@ -24,6 +24,29 @@ pecho "Linking with Dotbot:...\n"
 CONFIG="install.conf.yaml"
 DOTBOT_DIR="dotbot"
 
+BACKUP_TIMESTAMP="$(date '+%Y%m%d-%H%M%S')"
+MANAGED_LINKS=(
+    "${HOME}/.gitignore_global"
+    "${HOME}/.zshrc"
+    "${HOME}/.zsh_plugins.txt"
+    "${HOME}/.aliases"
+)
+
+for target in "${MANAGED_LINKS[@]}"; do
+    if [[ -e "${target}" && ! -L "${target}" ]]; then
+        backup="${target}.pre-dotfiles-${BACKUP_TIMESTAMP}"
+        backup_number=1
+
+        while [[ -e "${backup}" || -L "${backup}" ]]; do
+            backup="${target}.pre-dotfiles-${BACKUP_TIMESTAMP}.${backup_number}"
+            ((backup_number += 1))
+        done
+
+        pecho "Backing up ${target} to ${backup}\n" 3
+        mv "${target}" "${backup}"
+    fi
+done
+
 DOTBOT_BIN="bin/dotbot"
 BASEDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
