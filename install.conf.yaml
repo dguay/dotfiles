@@ -4,11 +4,12 @@
 
 - clean: ['~']
 
+- create:
+    - ~/.nvm
+
 - link:
     ~/.dotfiles: ''
     ~/.gitignore_global: gitignore_global
     ~/.zshrc: zshrc
+    ~/.zsh_plugins.txt: .zsh_plugins.txt
     ~/.aliases: aliases
-
-- shell:
-  - [git submodule update --init --recursive, Installing submodules]

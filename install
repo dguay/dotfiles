@@ -2,13 +2,17 @@
 
 # Automated installer for dguay
 
-function pecho() {
-    local PRINT_COLOR=6
-    if [[ ! -z "$2" ]] ; then
-        PRINT_COLOR=$2
-    fi
+set -euo pipefail
 
-    echo -ne "$(tput setaf "${PRINT_COLOR}")$1$(tput sgr0)"
+function pecho() {
+    local message="$1"
+    local print_color="${2:-6}"
+
+    if [[ -t 1 && -n "${TERM:-}" ]] && command -v tput >/dev/null 2>&1; then
+        printf '%s%b%s' "$(tput setaf "${print_color}")" "${message}" "$(tput sgr0)"
+    else
+        printf '%b' "${message}"
+    fi
 }
 
 ###############################################################################
@@ -34,9 +38,24 @@ git submodule update --init --recursive "${DOTBOT_DIR}"
 
 pecho "Installing Homebrew...\n"
 
-# Check for Homebrew and install if we don't have it
-if test ! $(which brew); then
-  /usr/bin/ruby -e "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/master/install)"
+# Load an existing Homebrew installation even when it is not on PATH yet.
+if ! command -v brew >/dev/null 2>&1; then
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x /usr/local/bin/brew ]]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    else
+        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+        if [[ -x /opt/homebrew/bin/brew ]]; then
+            eval "$(/opt/homebrew/bin/brew shellenv)"
+        elif [[ -x /usr/local/bin/brew ]]; then
+            eval "$(/usr/local/bin/brew shellenv)"
+        else
+            printf 'Homebrew was installed but could not be found.\n' >&2
+            exit 1
+        fi
+    fi
 fi
 
 pecho "Updating Homebrew recipes...\n"
@@ -47,29 +66,29 @@ brew update
 pecho "Installing all apps and dependencies with brew bundle (from Brewfile)...\n"
 
 # Install all our dependencies with bundle (See Brewfile)
-brew tap homebrew/bundle
-brew bundle
+brew bundle --file="${BASEDIR}/Brewfile"
 
 pecho "Make ZSH the default shell...\n"
 
-# Make ZSH the default shell environment
-chsh -s $(which zsh)
+# Register and select Homebrew's zsh on Intel and Apple Silicon.
+ZSH_PATH="$(brew --prefix)/bin/zsh"
+if ! grep -Fqx "${ZSH_PATH}" /etc/shells; then
+    printf '%s\n' "${ZSH_PATH}" | sudo tee -a /etc/shells >/dev/null
+fi
 
-pecho "Installing zplug...\n"
-
-# Install zplug if it's not installed.
-if [[ ! -d ~/.zplug ]];then
-    git clone https://github.com/b4b4r07/zplug ~/.zplug
+if [[ "${SHELL:-}" != "${ZSH_PATH}" ]]; then
+    chsh -s "${ZSH_PATH}"
 fi
 
 ###############################################################################
 # macOS preferences 
 ###############################################################################
 
-pecho "Set macOS preferences...\n"
+if [[ "${APPLY_MACOS_DEFAULTS:-0}" == "1" ]]; then
+    pecho "Setting macOS preferences...\n"
+    /bin/bash "${BASEDIR}/macos"
+else
+    pecho "Skipping macOS preferences. Run APPLY_MACOS_DEFAULTS=1 ./install to apply them.\n" 3
+fi
 
-# Set macOS preferences
-# We will run this last because this will reload the shell
-source macos
-
-pecho "Done!"
+pecho "Done!\n"

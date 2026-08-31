@@ -12,8 +12,8 @@ while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null &
 # General UI/UX                                                               #
 ###############################################################################
 
-# Set standby delay to 24 hours (default is 1 hour)
-sudo pmset -a standbydelay 86400
+# Set standby delays to 24 hours on supported hardware
+sudo pmset -a standbydelayhigh 86400 standbydelaylow 86400
 
 # Disable the sound effects on boot
 sudo nvram SystemAudioVolume=%00
@@ -33,9 +33,6 @@ defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
 
 # Automatically quit printer app once the print jobs complete
 defaults write com.apple.print.PrintingPrefs "Quit When Finished" -bool true
-
-# Disable the “Are you sure you want to open this application?” dialog
-defaults write com.apple.LaunchServices LSQuarantine -bool false
 
 # Remove duplicates in the “Open With” menu (also see `lscleanup` alias)
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -kill -r -domain local -domain system -domain user
@@ -62,8 +59,8 @@ defaults write NSGlobalDomain AppleLanguages -array "en" "fr"
 defaults write NSGlobalDomain AppleMeasurementUnits -string "Centimeters"
 defaults write NSGlobalDomain AppleMetricUnits -bool true
 
-# Set the timezone 
-sudo systemsetup -settimezone "America/Montreal" > /dev/null
+# Set the timezone
+sudo systemsetup -settimezone "America/Toronto" > /dev/null
 
 # Disable auto-correct
 defaults write NSGlobalDomain NSAutomaticSpellingCorrectionEnabled -bool false
@@ -144,11 +141,11 @@ defaults write com.apple.finder FXInfoPanesExpanded -dict \
 defaults write NSGlobalDomain _HIHideMenuBar -bool true
 
 ###############################################################################
-# Dock, Dashboard, and hot corners                                            #
+# Dock, Mission Control, and hot corners                                      #
 ###############################################################################
 
-# Dark menu bar and dock
-defaults write $HOME/Library/Preferences/.GlobalPreferences.plist AppleInterfaceTheme -string "Dark"
+# Use dark appearance
+defaults write NSGlobalDomain AppleInterfaceStyle -string "Dark"
 
 # Enable highlight hover effect for the grid view of a stack (Dock)
 defaults write com.apple.dock mouse-over-hilite-stack -bool true
@@ -170,12 +167,6 @@ defaults write com.apple.dock static-only -bool true
 # Group windows by application in Mission Control
 defaults write com.apple.dock expose-group-by-app -bool true
 
-# Disable Dashboard
-defaults write com.apple.dashboard mcx-disabled -bool true
-
-# Don’t show Dashboard as a Space
-defaults write com.apple.dock dashboard-in-overlay -bool true
-
 # Disable automatically rearrange Spaces based on recent use
 defaults write com.apple.dock mru-spaces -bool false
 
@@ -196,7 +187,6 @@ defaults write com.apple.dock autohide -bool true
 #  4: Desktop
 #  5: Start screen saver
 #  6: Disable screen saver
-#  7: Dashboard
 # 10: Put display to sleep
 # 11: Launchpad
 # 12: Notification Center
@@ -212,14 +202,6 @@ defaults write com.apple.dock autohide -bool true
 # Bottom right screen corner → Launchpad
 # defaults write com.apple.dock wvous-br-corner -int 11
 # defaults write com.apple.dock wvous-br-modifier -int 0
-
-###############################################################################
-# Safari & WebKit                                                             #
-###############################################################################
-
-# Privacy: don’t send search queries to Apple
-defaults write com.apple.Safari UniversalSearchEnabled -bool false
-defaults write com.apple.Safari SuppressSearchSuggestions -bool true
 
 ###############################################################################
 # Mail                                                                        #
@@ -270,7 +252,7 @@ defaults write com.apple.ActivityMonitor SortColumn -string "CPUUsage"
 defaults write com.apple.ActivityMonitor SortDirection -int 0
 
 ###############################################################################
-# Address Book, Dashboard, iCal, TextEdit, and Disk Utility                   #
+# TextEdit                                                                    #
 ###############################################################################
 
 # Use plain text mode for new TextEdit documents
@@ -280,43 +262,11 @@ defaults write com.apple.TextEdit RichText -int 0
 defaults write com.apple.TextEdit PlainTextEncoding -int 4
 defaults write com.apple.TextEdit PlainTextEncodingForWrite -int 4
 
-# Show 24 hours a day
-defaults write com.apple.ical "number of hours displayed" 24
-
-# Week should start on Monday
-defaults write com.apple.ical "first day of the week" 1
-
-# Day starts at 8AM
-defaults write com.apple.ical "first minute of work hours" 480
-
-###############################################################################
-# Mac App Store                                                               #
-###############################################################################
-# Enable the WebKit Developer Tools in the Mac App Store
-defaults write com.apple.appstore WebKitDeveloperExtras -bool true
-
-# Enable Debug Menu in the Mac App Store
-defaults write com.apple.appstore ShowDebugMenu -bool true
-
-# Check for software updates daily, not just once per week
-defaults write com.apple.SoftwareUpdate ScheduleFrequency -int 1
-
 ###############################################################################
 # Photos                                                                      #
 ###############################################################################
 
 # Prevent Photos from opening automatically when devices are plugged in
 defaults -currentHost write com.apple.ImageCapture disableHotPlug -bool true
-
-###############################################################################
-# Kill affected applications                                                  #
-###############################################################################
-
-# This made the script crash.
-#for app in "Activity Monitor" "Address Book" "Calendar" "Contacts" "cfprefsd" \
-#    "Dock" "Finder" "Mail" "Messages" "Photos" "Safari" "SystemUIServer" \
-#    "Terminal" "Tweetbot" "iCal"; do
-#    killall "${app}" &> /dev/null
-#done
 
 echo "Done. Note that some of these changes require a logout/restart to take effect."
