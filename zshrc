@@ -60,6 +60,9 @@ eval "$(starship init zsh)"
 autoload -Uz compinit
 compinit
 
+# zoxide
+eval "$(zoxide init zsh)"
+
 source "$(brew --prefix)/opt/antidote/share/antidote/antidote.zsh"
 antidote load "$HOME/.zsh_plugins.txt"
 
