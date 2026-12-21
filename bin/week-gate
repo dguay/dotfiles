@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Gate a scheduled task on the ISO week number.
+
+    week-gate REMAINDER [--every 4] [--date YYYY-MM-DD]
+
+Exits 0 and prints "Run (week N)" when N mod EVERY equals REMAINDER.
+Otherwise prints "Skipped (week N)" and exits 1.
+"""
+
+import argparse
+import datetime as dt
+import sys
+
+
+def iso_week(day: dt.date) -> int:
+    return day.isocalendar()[1]
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("remainder", type=int)
+    parser.add_argument("--every", type=int, default=4)
+    parser.add_argument("--date", type=dt.date.fromisoformat, default=dt.date.today())
+    args = parser.parse_args(argv)
+    week = iso_week(args.date)
+    if week % args.every == args.remainder:
+        print(f"Run (week {week})")
+        return 0
+    print(f"Skipped (week {week})")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

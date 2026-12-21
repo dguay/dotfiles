@@ -6,9 +6,14 @@
 
 - create:
     - ~/.nvm
+    - ~/.local/bin
 
 - link:
     ~/.gitignore_global: gitignore_global
     ~/.zshrc: zshrc
     ~/.zsh_plugins.txt: .zsh_plugins.txt
     ~/.aliases: aliases
+    ~/.local/bin/week-gate: bin/week-gate
+    ~/.local/bin/pick-repo: bin/pick-repo
+    ~/.local/bin/bet-status: bin/bet-status
+    ~/.local/bin/actions-watchdog: bin/actions-watchdog
