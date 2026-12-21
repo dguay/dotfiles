@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Pick a repo in ~/git for a scheduled task.
+
+    pick-repo top [--days 28] [--list]
+        The repo with the most commits on its default branch in the last DAYS.
+
+    pick-repo harvest [--days 14] [--ideas-age 30] [--queue FILE] [--list]
+        The repo for /idea-harvest: the first eligible repo in the queue file when it
+        exists, else the eligible repo with the most commits in the last DAYS. Eligible
+        means commits in the last DAYS and a newest `.ideas/` report older than
+        IDEAS-AGE days (or none).
+
+Both skip linked worktrees, prototypes (`*-proto*`, `*-volley`, `*-neon-*`),
+`~/git/external`, and repos whose origin belongs to another GitHub owner.
+Prints `<name>\t<path>\t<reason>`; exits 1 when nothing qualifies.
+"""
+
+import argparse
+import datetime as dt
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(os.environ.get("PICK_REPO_ROOT", Path.home() / "git"))
+OWNER = os.environ.get("PICK_REPO_OWNER", "dguay")
+SKIP_PATTERNS = ["*-proto*", "*-volley", "*-neon-*", "external"]
+DEFAULT_QUEUE = Path.home() / "Documents/MY_VAULT/Scheduled/harvest-queue.md"
+
+
+def git(repo: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def origin_owner(repo: Path) -> str | None:
+    url = git(repo, "remote", "get-url", "origin")
+    match = re.search(r"github\.com[:/]([^/]+)/", url)
+    return match.group(1) if match else None
+
+
+def default_ref(repo: Path) -> str:
+    head = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if head:
+        return head.removeprefix("refs/remotes/")
+    for name in ("main", "master"):
+        if git(repo, "rev-parse", "--verify", "--quiet", name):
+            return name
+    return "HEAD"
+
+
+def skip_reason(repo: Path) -> str | None:
+    if not (repo / ".git").is_dir():
+        return "linked worktree or not a repo"
+    if any(fnmatch.fnmatch(repo.name, pattern) for pattern in SKIP_PATTERNS):
+        return "prototype or external"
+    owner = origin_owner(repo)
+    if owner and owner.lower() != OWNER.lower():
+        return f"origin belongs to {owner}"
+    return None
+
+
+def commits_since(repo: Path, days: int) -> int:
+    count = git(repo, "rev-list", "--count", f"--since={days}.days.ago", default_ref(repo))
+    return int(count or 0)
+
+
+def newest_ideas_age(repo: Path, today: dt.date) -> int | None:
+    reports = sorted((repo / ".ideas").glob("*.md")) if (repo / ".ideas").is_dir() else []
+    dates = []
+    for report in reports:
+        try:
+            dates.append(dt.date.fromisoformat(report.stem[:10]))
+        except ValueError:
+            continue
+    return (today - max(dates)).days if dates else None
+
+
+def candidates() -> list[Path]:
+    return sorted(p for p in ROOT.iterdir() if p.is_dir() and not p.name.startswith("."))
+
+
+def queued_names(queue: Path) -> list[str]:
+    if not queue.exists():
+        return []
+    return re.findall(r"^\s*(?:[-*]|\d+\.)\s+`?([\w.-]+)`?", queue.read_text(), re.M)
+
+
+def rank_top(days: int) -> list[tuple[Path, int, str]]:
+    rows = []
+    for repo in candidates():
+        if skip_reason(repo):
+            continue
+        count = commits_since(repo, days)
+        if count:
+            rows.append((repo, count, f"{count} commits in {days} days"))
+    return sorted(rows, key=lambda row: (-row[1], row[0].name))
+
+
+def rank_harvest(days: int, ideas_age: int, queue: Path, today: dt.date) -> list[tuple[Path, int, str]]:
+    eligible = {}
+    for repo, count, _ in rank_top(days):
+        age = newest_ideas_age(repo, today)
+        if age is None or age > ideas_age:
+            last = "no .ideas report" if age is None else f"last .ideas report {age} days old"
+            eligible[repo.name] = (repo, count, f"{count} commits in {days} days, {last}")
+    ordered = [eligible.pop(name) for name in queued_names(queue) if name in eligible]
+    ordered = [(r, c, reason + ", queued") for r, c, reason in ordered]
+    return ordered + sorted(eligible.values(), key=lambda row: (-row[1], row[0].name))
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    top = sub.add_parser("top")
+    top.add_argument("--days", type=int, default=28)
+    top.add_argument("--list", action="store_true")
+    harvest = sub.add_parser("harvest")
+    harvest.add_argument("--days", type=int, default=14)
+    harvest.add_argument("--ideas-age", type=int, default=30)
+    harvest.add_argument("--queue", type=Path, default=DEFAULT_QUEUE)
+    harvest.add_argument("--list", action="store_true")
+    harvest.add_argument("--today", type=dt.date.fromisoformat, default=dt.date.today())
+    args = parser.parse_args(argv)
+
+    if args.mode == "top":
+        rows = rank_top(args.days)
+    else:
+        rows = rank_harvest(args.days, args.ideas_age, args.queue, args.today)
+    if not rows:
+        print("No repo qualifies.", file=sys.stderr)
+        return 1
+    for repo, _, reason in rows if args.list else rows[:1]:
+        print(f"{repo.name}\t{repo}\t{reason}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

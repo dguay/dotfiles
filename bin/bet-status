@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Fill empty `Status:` lines in the Delusional Bet Board log.
+
+    bet-status [--log FILE] [--ignore-after 14] [--today YYYY-MM-DD] [--dry-run]
+
+For each bet with an empty `Status:` line, look for a T3 thread whose title
+contains the bet's title words, created on or after the run date, then for a
+branch or commit subject in ~/git that contains the bet's slug or title. A match
+writes `fired (<evidence>)`. A bet with no match whose run is at least
+IGNORE-AFTER days old becomes `ignored`. Younger bets stay empty.
+
+Prints one line per change and a summary line with the fired count.
+"""
+
+import argparse
+import datetime as dt
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+LOG = Path.home() / "Documents/MY_VAULT/Scheduled/delusional-bets.md"
+T3_DIR = Path(os.environ.get("T3_USERDATA", Path.home() / ".t3/userdata"))
+GIT_ROOT = Path(os.environ.get("BET_STATUS_GIT_ROOT", Path.home() / "git"))
+RUN_HEADING = re.compile(r"^## (\d{4}-\d{2}-\d{2})")
+BET_LINE = re.compile(r"^\s*\d+\.\s+\*\*(.+?)\*\*")
+STATUS_LINE = re.compile(r"^(\s*)Status:\s*$")
+STOPWORDS = {"the", "a", "an", "of", "and", "to", "for", "in", "on"}
+
+
+def words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOPWORDS]
+
+
+def slug(text: str) -> str:
+    return "-".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def load_threads() -> list[tuple[str, str, str]]:
+    db = T3_DIR / "statev2.sqlite"
+    if not db.exists():
+        return []
+    connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return connection.execute(
+            "select thread_id, title, created_at from orchestration_v2_projection_threads where deleted_at is null"
+        ).fetchall()
+    finally:
+        connection.close()
+
+
+def environment_id() -> str:
+    path = T3_DIR / "environment-id"
+    return path.read_text().strip() if path.exists() else "local"
+
+
+def find_thread(title: str, since: dt.date, threads, env: str) -> str | None:
+    wanted = set(words(title))
+    for thread_id, thread_title, created in sorted(threads, key=lambda t: t[2]):
+        if created[:10] < since.isoformat() or "bet board" in thread_title.lower():
+            continue
+        if "delegate-task" in thread_id or "command%3A" in thread_id:
+            continue  # delegated children, such as the board's own model fan-out
+        if wanted and wanted <= set(words(thread_title)):
+            short = thread_id.rsplit(":", 1)[-1]
+            return f'thread "{thread_title}", {created[:10]}, t3-thread://v2/{env}/{short}'
+    return None
+
+
+def find_git(title: str, since: dt.date) -> str | None:
+    needle = slug(title)
+    if not GIT_ROOT.is_dir():
+        return None
+    for repo in sorted(GIT_ROOT.iterdir()):
+        if not (repo / ".git").exists():
+            continue
+        refs = subprocess.run(
+            ["git", "-C", str(repo), "for-each-ref", "--format=%(refname:short) %(committerdate:short)",
+             "refs/heads", "refs/remotes"],
+            capture_output=True, text=True,
+        ).stdout.splitlines()
+        for ref in refs:
+            branch, _, date = ref.partition(" ")
+            name = branch.lower().replace(repo.name.lower(), "")  # the repo's own name is no evidence
+            if needle != repo.name.lower() and needle in name and date >= since.isoformat():
+                return f"branch {repo.name}:{branch}"
+        if needle == repo.name.lower():
+            continue  # a bet named after its repo matches every commit there
+        log = subprocess.run(
+            ["git", "-C", str(repo), "log", "--all", f"--since={since.isoformat()}", "-i",
+             f"--grep={re.escape(title)}", "--format=%h %s", "-1"],
+            capture_output=True, text=True,
+        ).stdout.strip()
+        if log:
+            return f"commit {repo.name}@{log}"
+    return None
+
+
+def fill(lines: list[str], today: dt.date, ignore_after: int, threads, env: str):
+    run_date = None
+    bet = None
+    changes = []
+    out = []
+    for line in lines:
+        heading = RUN_HEADING.match(line)
+        if heading:
+            run_date = dt.date.fromisoformat(heading.group(1))
+        bet_match = BET_LINE.match(line)
+        if bet_match:
+            bet = bet_match.group(1).strip()
+        status = STATUS_LINE.match(line)
+        if status and bet and run_date:
+            evidence = find_thread(bet, run_date, threads, env) or find_git(bet, run_date)
+            if evidence:
+                line = f"{status.group(1)}Status: fired ({evidence})\n"
+                changes.append(("fired", run_date, bet, evidence))
+            elif (today - run_date).days >= ignore_after:
+                line = f"{status.group(1)}Status: ignored\n"
+                changes.append(("ignored", run_date, bet, ""))
+            bet = None
+        out.append(line)
+    return out, changes
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--log", type=Path, default=LOG)
+    parser.add_argument("--ignore-after", type=int, default=14)
+    parser.add_argument("--today", type=dt.date.fromisoformat, default=dt.date.today())
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.log.exists():
+        print(f"No log at {args.log}", file=sys.stderr)
+        return 1
+    lines = args.log.read_text().splitlines(keepends=True)
+    out, changes = fill(lines, args.today, args.ignore_after, load_threads(), environment_id())
+    for state, run_date, bet, evidence in changes:
+        print(f"{run_date} {bet}: {state}" + (f" ({evidence})" if evidence else ""))
+    if changes and not args.dry_run:
+        args.log.write_text("".join(out))
+    fired = sum(1 for c in changes if c[0] == "fired")
+    print(f"{len(changes)} updated, {fired} fired, {len(changes) - fired} ignored")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
